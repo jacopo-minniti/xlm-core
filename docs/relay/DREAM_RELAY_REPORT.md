@@ -168,6 +168,39 @@ The completed smoke used the older instantiated values, so its 17m24s elapsed
 time is dominated by four full checkpoint writes and is not representative of
 future training throughput.
 
+## Full training launch
+
+The four full rows were submitted on 2026-07-27:
+
+| Row | Slurm job | W&B run | Initial state |
+|---|---:|---|---|
+| Vanilla SFT | 102158 | `b27aadw5` | running |
+| Rollout | 102159 | `hs6s1slc` | running |
+| RELAY (sg) | 102160 | `z02ickij` | running |
+| RELAY | 102161 | assigned when started | pending on the 12-GPU per-user QoS cap |
+
+The first three jobs started with the intended four H100s, 300 GB host-memory
+request, 2812-step scheduler, 84-step warmup, effective batch 64, and correct
+row flags. Early W&B health checks were:
+
+| Row | Step | Loss | Pre-clip gradient norm | LR |
+|---|---:|---:|---:|---:|
+| Vanilla SFT | 9 | 0.3400 | 17.9288 | 5.357e-7 |
+| Rollout | 9 | 1.6312 | 12.2257 | 5.357e-7 |
+| RELAY (sg) | 9 | 1.6190 | 13.3063 | 5.357e-7 |
+| Rollout | 19 | 0.2025 | 16.6231 | 1.131e-6 |
+| RELAY (sg) | 19 | 0.2032 | 15.8788 | 1.131e-6 |
+
+All metrics were finite. The matching early Rollout and RELAY-(sg) losses are
+the expected zero-initialized relay sanity check. All allocated H100s were
+99--100% utilized; host RSS remained below 37 GB in the initial sample. The
+BPTT rows again emitted recoverable caching-allocator warnings near the HBM
+limit but had no fatal CUDA, NCCL, or worker errors.
+
+Each row saves only steps 200, 400, and 600, keeps `last.ckpt` as a symlink,
+and has an in-allocation watcher that cancels after step 600 is stable. This
+retains exactly the three requested evaluation states per trained row.
+
 ## Environment and cluster snapshot
 
 The current `.venv` is Python 3.11 with:
@@ -193,10 +226,9 @@ so two compatible jobs can share one a3 node.
 Completed: the data manifest contains exactly 60,000 rows with 24k OpenCode
 and 36k OpenMath examples, and the four-H100 RELAY smoke passed.
 
-1. Pass the 20-step Rollout smoke.
-2. Calibrate untouched Dream Base on all three benchmark paths.
-3. Inspect raw Base code completions and EvalPlus syntax failures before
+1. Calibrate untouched Dream Base on all three benchmark paths.
+2. Inspect raw Base code completions and EvalPlus syntax failures before
    launching the 36 trained-checkpoint eval jobs.
-4. Verify each step-600 checkpoint is stable before cancellation.
+3. Verify each step-600 checkpoint is stable before cancellation.
 
 The exact commands and output paths are in `DREAM_RELAY_COMMANDS.md`.
