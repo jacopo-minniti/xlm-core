@@ -1,0 +1,36 @@
+defaults:
+  - default_text
+
+_target_: xlm.datamodule.LocalDatasetManager
+ds_type: parquet
+load_kwargs:
+  data_files: ${oc.env:DREAM_C40M60_PARQUET,${paths.data_dir}/relay/c40m60_dream/train.parquet}
+collator: ???
+full_name: local/opencode_openmath_60k_c40m60_dream/train
+full_name_debug: local/opencode_openmath_60k_c40m60_dream/train
+filter_fn: dream.datamodule_dream.mix_raw_filter_fn
+filter_suffix: nonempty
+preprocess_function: dream.datamodule_dream.mix_preprocess_fn
+preprocess_function_kwargs:
+  sep: "\n"
+  max_length: ${oc.select:max_length,2048}
+on_the_fly_processor: xlm.datamodule.token_ids_to_input_ids_and_prompt_ids
+on_the_fly_group_processor: null
+columns_to_remove:
+  - prompt
+  - answer
+stages:
+  - fit
+iterable_dataset_shards: 64
+shuffle_buffer_size: 10000
+shuffle_seed: 42
+split_by_node: true
+dataloader_kwargs:
+  batch_size: ${per_device_batch_size}
+  num_workers: ${num_dataloader_workers}
+  shuffle: null
+  pin_memory: true
+  persistent_workers: false
+  prefetch_factor: ${dataloader_prefetch_factor}
+  drop_last: true
+model_name: null

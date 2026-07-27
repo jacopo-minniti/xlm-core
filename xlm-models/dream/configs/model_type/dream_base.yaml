@@ -5,6 +5,7 @@ lightning_module:
 
 predictor:
   _target_: dream.predictor_dream.DreamPredictor
+  with_relay: false
   logits_hook:
     _target_: mlm.predictor_mlm.LogitsShiftBy1
 

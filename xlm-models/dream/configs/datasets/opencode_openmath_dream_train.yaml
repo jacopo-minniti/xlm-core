@@ -1,0 +1,4 @@
+defaults:
+  - opencode_openmath_dream
+
+make_infinite: true

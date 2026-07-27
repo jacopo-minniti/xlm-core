@@ -278,6 +278,7 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
         skip_special_tokens: bool = True,
         generate_until: Optional[List[str]] = None,
         force_fill_max: Optional[int] = 3,
+        with_relay: bool = False,
     ):
         """Initialize Dream Predictor.
 
@@ -299,6 +300,8 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
             model: The MLM model to use for predictions.
             generate_until: Optional list of token strings (e.g. EOS); stop early when any appears in the output with no masks before it.
             force_fill_max: After generate_until is hit this many times, force stop even if masks remain before it.
+            with_relay: Carry ``h_s`` between denoising forwards. Requires a
+                relay-enabled Dream model.
         """
         super().__init__()
         self.model = model
@@ -348,6 +351,7 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
         self._generate_until_mask: Optional[Bool[TT, " n max_patch_len"]] = None
         self.force_fill_max = force_fill_max
         self.force_fill_counter: Optional[Integer[TT, " batch"]] = None
+        self.with_relay = bool(with_relay)
 
     def _require_tokenizer(self) -> Tokenizer:
         if self.tokenizer is None:
@@ -489,9 +493,21 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
         # fmt: on
         tokenizer = self._require_tokenizer()
         assert self.model is not None, "Model is not initialized"
-        logits = self.model(
-            x, attention_mask if not self.flash_attn else None, positions
-        )
+        if self.with_relay:
+            out = self.model(
+                x,
+                attention_mask if not self.flash_attn else None,
+                positions,
+                h_t=step_results.get("h"),
+            )
+        else:
+            out = self.model(
+                x, attention_mask if not self.flash_attn else None, positions
+            )
+        if isinstance(out, tuple):
+            logits, h_s = out
+        else:
+            logits, h_s = out, None
         if self.logits_hook is not None:
             logits = self.logits_hook(logits)
 
@@ -539,7 +555,7 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
         x = x.clone()
         x[unmask] = self.sampling_function(logits[unmask])
 
-        return {
+        result: MLMStepResults = {
             "x": x,
             "attention_mask": attention_mask,
             "positions": positions,
@@ -548,6 +564,9 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
             "input_end_positions": input_end_positions,
             "done": step_results.get("done", torch.zeros(x.shape[0], dtype=torch.bool, device=x.device)),
         }
+        if h_s is not None:
+            result["h"] = h_s.detach()
+        return result
 
     def to_dict(
         self,
@@ -675,11 +694,14 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
                 flush=True,
             )
             print("-" * 100, flush=True)
+        nfe = step_count.tolist()
         return {
             "text": out,
             "ids": final_x,
             "loss": None,
             "time_taken": time_taken.tolist(),
             "output_start_idx": output_start_idx,
-            "steps_taken": step_count.tolist(),
+            "steps_taken": nfe,
+            "nfe": nfe,
+            "mean_nfe": float(sum(nfe) / max(len(nfe), 1)),
         }

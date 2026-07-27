@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - dream_sft
+
+loss:
+  _target_: dream.loss_dream.DreamRelayBPTTLoss
+  use_time_weighting: false
+  num_steps: 2
+  stop_grad_h_s: false
+  threshold: 0.85
+
+predictor:
+  with_relay: true
+
+tags:
+  model_type: dream_relay_bptt

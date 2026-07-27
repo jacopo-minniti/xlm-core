@@ -4,11 +4,12 @@ defaults:
   - override /datamodule: math500_dream
   - override /noise_schedule: dummy
   - override /model_type: dream_eval
-  - override /model: dream_7b
+  - override /model: dream_7b_relay
 
-per_device_batch_size: 4
-global_batch_size: 4
-block_size: 512
+per_device_batch_size: 1
+global_batch_size: 1
+block_size: 256
+prompt_block_size: 2688
 monitored_metric: null
 init_dtype: bfloat16
 skip_init_weights: true
@@ -16,26 +17,42 @@ skip_init_weights: true
 global_components:
   tokenizer:
     _target_: xlm.backbones.dream.DreamTokenizer.from_pretrained
-    pretrained_model_name_or_path: dream-org/Dream-v0-Instruct-7B
+    pretrained_model_name_or_path: Dream-org/Dream-v0-Base-7B
 
 hub:
-  repo_id: dream-org/Dream-v0-Instruct-7B
+  repo_id: Dream-org/Dream-v0-Base-7B
 
 eval:
   split: test
 
+datamodule:
+  dataset_managers:
+    val:
+      math500_prediction:
+        collator:
+          input_block_size: ${prompt_block_size}
+          truncate: null
+    test:
+      math500_prediction:
+        collator:
+          input_block_size: ${prompt_block_size}
+          truncate: null
+
+callbacks:
+  print_batch: null
+  unconditional_sample_generator: null
+
 predictor:
   max_new_tokens: ${block_size}
-  max_steps: 512
+  max_steps: ${block_size}
   temperature: 0.0
   confidence: top_prob
-  block_size: 16
+  confidence_temperature: 0.0
+  block_size: ${block_size}
   generate_until:
     - <|endoftext|>
     - "Problem:"
     - <|eot_id|>
-    - <|beginoftext|>
-
 
 log_predictions:
   _target_: xlm.log_predictions.LogPredictions
@@ -43,9 +60,19 @@ log_predictions:
     - file
   additional_fields_from_batch:
     - answer
+  fields_to_keep_in_output:
+    - text
+    - generated_text
+    - answer
+    - nfe
+    - steps_taken
+    - time_taken
 
 post_hoc_evaluator:
-  _target_: xlm.tasks.math500.Math500Eval
+  _target_: xlm.tasks.composite_eval.CompositePostHocEvaluator
+  evaluators:
+    math500_prediction:
+      _target_: xlm.tasks.math500.Math500Eval
 
 trainer:
   max_steps: 0

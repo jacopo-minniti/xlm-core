@@ -1,7 +1,7 @@
 _target_: dream.dream_model.DreamXLMModel
 config:
   _target_: dream.configuration_dream.DreamConfig
-  # Aligned with https://huggingface.co/Dream-org/Dream-v0-Instruct-7B/blob/main/config.json
+  # Aligned with Dream-org/Dream-v0-Base-7B config.json.
   vocab_size: 152064
   hidden_size: 3584
   intermediate_size: 18944
@@ -16,7 +16,7 @@ config:
   tie_word_embeddings: false
   rope_theta: 1000000.0
   use_sliding_window: false
-  sliding_window: 4096
+  sliding_window: null
   max_window_layers: 28
   attention_dropout: 0.0
   mask_token_id: 151666

@@ -1,0 +1,20 @@
+# @package _global_
+# Compose after opencode_openmath_dream_sft with trainer_strategy=fsdp.
+lightning_module:
+  _target_: dream.harness_dream.FSDPHarness
+
+trainer:
+  gradient_clip_val: 1.0
+  gradient_clip_algorithm: norm
+  strategy:
+    use_orig_params: true
+    auto_wrap_policy:
+      _target_: xlm.utils.fsdp_grouping.make_layer_wrap_policy
+      _args_:
+        - xlm.backbones.dream.modeling_dream.DreamDecoderLayer
+    activation_checkpointing_policy:
+      _target_: xlm.utils.fsdp_grouping.make_layer_wrap_policy
+      _args_:
+        - xlm.backbones.dream.modeling_dream.DreamDecoderLayer
+    mixed_precision:
+      _target_: xlm.utils.fsdp_grouping.fsdp_bf16_mixed_precision

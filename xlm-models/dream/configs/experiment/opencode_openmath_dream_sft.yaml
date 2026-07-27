@@ -1,0 +1,72 @@
+# @package _global_
+defaults:
+  - override /callbacks: default_hf
+  - override /loggers: wandb
+  - override /datamodule: opencode_openmath_dream
+  - override /noise_schedule: dummy
+  - override /model_type: dream_sft
+  - override /model: dream_7b_relay
+
+max_length: 2048
+input_block_size: 1024
+block_size: 1024
+
+# Effective batch 64 = 2 examples/GPU * 8 accumulation * 4 GPUs.
+per_device_batch_size: 2
+global_batch_size: 64
+num_dataloader_workers: 8
+monitored_metric: null
+init_dtype: bfloat16
+skip_init_weights: true
+compile: false
+
+# Keep the full three-epoch cosine schedule even when stopping after ckpt-600.
+trainer:
+  max_steps: 2812
+  val_check_interval: null
+  check_val_every_n_epoch: null
+  num_sanity_val_steps: 0
+  log_every_n_steps: 10
+  accumulate_grad_batches: 8
+  gradient_clip_val: 1.0
+  precision: bf16-mixed
+
+optimizer:
+  _target_: torch.optim.AdamW
+  lr: 5.0e-6
+  weight_decay: 0.01
+
+lr_scheduler:
+  name: cosine
+  fraction_warmup_steps: 0.03
+  num_warmup_steps: null
+  num_training_steps: ${trainer.max_steps}
+  monitor: train/loss
+
+loggers:
+  wandb:
+    project: relay-llada
+    entity: ilm-extensions
+
+callbacks:
+  print_batch: null
+  unconditional_sample_generator: null
+  checkpoint_every_n_steps:
+    every_n_train_steps: 200
+    keep_multiple: 1
+    # Keep auto-resume without writing a second full FSDP checkpoint.
+    save_last: link
+  checkpoint_monitor: null
+  on_exception_checkpoint: null
+
+global_components:
+  tokenizer:
+    _target_: xlm.backbones.dream.DreamTokenizer.from_pretrained
+    pretrained_model_name_or_path: Dream-org/Dream-v0-Base-7B
+
+hub:
+  repo_id: Dream-org/Dream-v0-Base-7B
+
+tags:
+  experiment: opencode_openmath_dream_sft
+  model: dream_7b_relay

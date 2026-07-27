@@ -1,0 +1,2 @@
+_target_: dream.loss_dream.DreamSFTLoss
+use_time_weighting: true

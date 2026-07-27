@@ -1,0 +1,2 @@
+# Rebuttal benchmark scorer. Keep the colleague's LLaDA protocol version exact.
+evalplus==0.3.1

@@ -8,14 +8,14 @@ hydra-joblib-launcher
 hydra-submitit-launcher
 datasets >= 3.3.2, < 4.0.0
 wandb
-transformers
+transformers>=4.46,<5
 regex
 more-itertools
 torchdata>=0.9.0
 rich
 python-dotenv
 jaxtyping
-tensorboard
+tensorboard<2.21
 torch-ema
 pydot
 tabulate
