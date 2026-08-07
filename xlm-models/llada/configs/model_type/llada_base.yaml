@@ -6,6 +6,9 @@ lightning_module:
 
 predictor:
   _target_: llada.predictor_llada.LLaDAPredictor
+  # Optional absolute per-position confidence threshold. Null preserves the
+  # fixed-count unmasking schedule configured by each experiment.
+  threshold: null
 
 tags:
   model_type: llada

@@ -46,6 +46,11 @@ class Math500Eval:
               _target_: xlm.tasks.math500.Math500Eval
     """
 
+    def __init__(
+        self, expected_num_predictions: Optional[int] = None
+    ) -> None:
+        self.expected_num_predictions = expected_num_predictions
+
     def eval(
         self,
         predictions: List[Dict[str, Any]],
@@ -66,6 +71,16 @@ class Math500Eval:
             fields.
         """
         from math_verify import parse, verify
+
+        if (
+            self.expected_num_predictions is not None
+            and len(predictions) != self.expected_num_predictions
+        ):
+            raise ValueError(
+                "MATH-500 evaluation expected "
+                f"{self.expected_num_predictions} predictions, got "
+                f"{len(predictions)}"
+            )
 
         if not predictions:
             return predictions, {}

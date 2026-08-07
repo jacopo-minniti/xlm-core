@@ -54,6 +54,11 @@ predictor:
     - "Problem:"
     - <|eot_id|>
 
+model:
+  # Batch size is one, so the attention mask is all true. Omitting it lets
+  # Dream's SDPA implementation dispatch to Flash Attention.
+  force_flash_attn: true
+
 log_predictions:
   _target_: xlm.log_predictions.LogPredictions
   writers:
@@ -73,6 +78,7 @@ post_hoc_evaluator:
   evaluators:
     math500_prediction:
       _target_: xlm.tasks.math500.Math500Eval
+      expected_num_predictions: 500
 
 trainer:
   max_steps: 0

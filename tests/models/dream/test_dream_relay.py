@@ -103,6 +103,22 @@ def test_relay_disabled_matches_vanilla():
         assert torch.equal(vanilla(input_ids), relay(input_ids))
 
 
+def test_force_flash_attn_flag_is_exposed_to_predictor():
+    from dream import DreamRelayModel, DreamXLMModel
+
+    config = tiny_config()
+    assert DreamXLMModel(config).force_flash_attn is False
+    assert DreamXLMModel(config, force_flash_attn=True).force_flash_attn is True
+    assert (
+        DreamRelayModel(
+            config,
+            use_relay=True,
+            force_flash_attn=True,
+        ).force_flash_attn
+        is True
+    )
+
+
 def test_relay_zero_init_is_noop_with_nonzero_carry():
     from dream import DreamRelayModel, DreamXLMModel
 
@@ -269,3 +285,45 @@ def test_predictor_carries_h_and_reports_per_sample_nfe():
     assert predictions["nfe"] == [2, 2]
     assert predictions["steps_taken"] == predictions["nfe"]
     assert predictions["mean_nfe"] == 2.0
+
+
+def test_predictor_absolute_confidence_threshold_with_argmax_fallback():
+    from dream.predictor_dream import DreamPredictor
+
+    predictor = DreamPredictor(
+        max_steps=4,
+        max_new_tokens=4,
+        block_size=4,
+        tokenizer=_Tokenizer(),
+        temperature=0.0,
+        confidence="top_prob",
+        threshold=0.85,
+        confidence_temperature=0.0,
+    )
+    allowed = torch.tensor(
+        [
+            [True, True, True, False],
+            [True, True, False, False],
+            [False, False, False, False],
+        ]
+    )
+    score = torch.tensor(
+        [
+            [0.90, 0.86, 0.40, float("-inf")],
+            [0.80, 0.70, float("-inf"), float("-inf")],
+            [float("-inf")] * 4,
+        ]
+    )
+
+    selected = predictor._select_above_confidence_threshold(score, allowed)
+
+    assert torch.equal(
+        selected,
+        torch.tensor(
+            [
+                [True, True, False, False],
+                [True, False, False, False],
+                [False, False, False, False],
+            ]
+        ),
+    )

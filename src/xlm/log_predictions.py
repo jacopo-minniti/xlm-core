@@ -158,7 +158,13 @@ class FilePredictionWriter(_PredictionWriter):
 
         return file_path
 
-    @rank_zero_only
+    @staticmethod
+    def _rank_file_path(file_path: Path, rank: int) -> Path:
+        """Return the per-rank shard path for a distributed prediction file."""
+        return file_path.with_name(
+            f"{file_path.stem}_rank={rank:03d}{file_path.suffix}"
+        )
+
     def write(
         self,
         predictions: List[Dict[str, Any]],
@@ -189,6 +195,11 @@ class FilePredictionWriter(_PredictionWriter):
         if file_path is None:
             return
 
+        world_size = int(getattr(trainer, "world_size", 1))
+        global_rank = int(getattr(trainer, "global_rank", 0))
+        if world_size > 1:
+            file_path = self._rank_file_path(file_path, global_rank)
+
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         # Write to file
@@ -212,12 +223,44 @@ class FilePredictionWriter(_PredictionWriter):
         )
         if file_path is None:
             return []
-        if not file_path.exists():
-            logger.warning(f"File {file_path} does not exist")
-            return []
-        logger.debug(f"Reading predictions from {file_path}")
-        with open(file_path, "r") as f:
-            return [json.loads(line) for line in f]
+
+        try:
+            trainer = pl_module.trainer
+        except RuntimeError:
+            trainer = None
+        world_size = int(getattr(trainer, "world_size", 1))
+
+        if world_size <= 1:
+            if not file_path.exists():
+                logger.warning(f"File {file_path} does not exist")
+                return []
+            logger.debug(f"Reading predictions from {file_path}")
+            with open(file_path, "r") as f:
+                return [json.loads(line) for line in f]
+
+        shard_paths = [
+            self._rank_file_path(file_path, rank)
+            for rank in range(world_size)
+        ]
+        missing = [path for path in shard_paths if not path.exists()]
+        if missing:
+            raise FileNotFoundError(
+                "Missing distributed prediction shard(s): "
+                + ", ".join(str(path) for path in missing)
+            )
+
+        predictions: List[Dict[str, Any]] = []
+        for shard_path in shard_paths:
+            logger.debug(f"Reading predictions from {shard_path}")
+            with open(shard_path, "r") as f:
+                predictions.extend(json.loads(line) for line in f)
+
+        # Preserve the canonical single-file artifact expected by downstream
+        # evaluators and analysis scripts.
+        with open(file_path, "w") as f:
+            for prediction in predictions:
+                f.write(json.dumps(prediction) + "\n")
+        return predictions
 
 
 class LoggerPredictionWriter(_PredictionWriter):
@@ -525,7 +568,6 @@ class LogPredictions:
             ground_truth_text = [""] * bs
         return ground_truth_text
 
-    @rank_zero_only
     def __call__(
         self,
         pl_module: L.LightningModule,

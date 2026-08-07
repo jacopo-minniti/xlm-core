@@ -23,6 +23,17 @@ class DreamXLMModel(DreamModel):
     logits only (no ``MaskedLMOutput``). HF checkpoints load without key prefixing.
     """
 
+    def __init__(
+        self,
+        config: DreamConfig,
+        force_flash_attn: bool = False,
+    ):
+        super().__init__(config=config)
+        # DreamPredictor omits an all-true padding mask when this is enabled.
+        # That lets SDPA select its Flash Attention kernel for batch-size-one
+        # generation without changing bidirectional attention semantics.
+        self.force_flash_attn = bool(force_flash_attn)
+
     def forward(
         self,
         x_t: Tensor,

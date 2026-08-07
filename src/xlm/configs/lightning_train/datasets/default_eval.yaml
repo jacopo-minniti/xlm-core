@@ -9,6 +9,8 @@ filter_fn: null
 filter_suffix: null
 columns_to_remove: null
 columns_to_keep: null
+select_indices: null
+shard_by_rank: false
 stages:
   - validate
   - test

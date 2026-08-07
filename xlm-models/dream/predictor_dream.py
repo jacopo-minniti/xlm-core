@@ -293,7 +293,11 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
             top_k: Top-k sampling parameter.
             top_p: Top-p sampling parameter.
             confidence: Confidence-based position sampling parameter.
-            threshold: Threshold for confidence-based position sampling.
+            threshold: Optional absolute confidence threshold. When set with
+                ``confidence``, reveal every allowed position whose confidence
+                is strictly greater than the threshold, with a highest-confidence
+                fallback so each unfinished example makes progress. When unset,
+                reveal the configured fixed number of positions per step.
             confidence_temperature: Temperature for stochastic position selection; lower values concentrate on most confident positions.
             temperature: Token sampling temperature; 0 selects greedy top-1 (via top_k=1).
             logits_hook: Optional transform applied to model logits before masking/sampling.
@@ -377,6 +381,21 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
         score = score.clone()
         score[~masked] = float("-inf")
         return score
+
+    def _select_above_confidence_threshold(
+        self,
+        score: TT,
+        allowed: Bool[TT, " batch seq_len"],
+    ) -> Bool[TT, " batch seq_len"]:
+        """Select all scores above the absolute threshold, with an argmax fallback."""
+        assert self.threshold is not None
+        unmask = allowed.logical_and(score > self.threshold)
+        needs_fallback = allowed.any(dim=-1).logical_and(~unmask.any(dim=-1))
+        if needs_fallback.any():
+            rows = torch.arange(score.shape[0], device=score.device)
+            best = score.argmax(dim=-1)
+            unmask[rows[needs_fallback], best[needs_fallback]] = True
+        return unmask
 
     def _ensure_generate_until_tensors(self, device: torch.device) -> None:
         """Lazily build generate_until tensors on first use (needs tokenizer + device)."""
@@ -521,22 +540,25 @@ class DreamPredictor(torch.nn.Module, Predictor[MLMBatch, MLMPredictionDict]):
             num_unmask = self.max_new_tokens // self.max_steps
             if self.confidence is not None:
                 score = self._compute_confidence(logits, _allowed)
-                selection_mode = (
-                    "greedy" if self.confidence_temperature == 0 else "sample"
-                )
-                unmask = select_random_indices(
-                    inp_shape=x.shape,
-                    num_unmask=torch.full(
-                        (x.shape[0],),
-                        num_unmask,
-                        device=x.device,
-                        dtype=torch.long,
-                    ),
-                    select_from_mask=_allowed,
-                    selection_score=score,
-                    selection_mode=selection_mode,
-                    temperature=self.confidence_temperature,
-                )
+                if self.threshold is not None:
+                    unmask = self._select_above_confidence_threshold(score, _allowed)
+                else:
+                    selection_mode = (
+                        "greedy" if self.confidence_temperature == 0 else "sample"
+                    )
+                    unmask = select_random_indices(
+                        inp_shape=x.shape,
+                        num_unmask=torch.full(
+                            (x.shape[0],),
+                            num_unmask,
+                            device=x.device,
+                            dtype=torch.long,
+                        ),
+                        select_from_mask=_allowed,
+                        selection_score=score,
+                        selection_mode=selection_mode,
+                        temperature=self.confidence_temperature,
+                    )
             else:
                 unmask = select_random_indices(
                     inp_shape=x.shape,

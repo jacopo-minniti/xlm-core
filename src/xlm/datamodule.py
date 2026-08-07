@@ -1499,6 +1499,8 @@ class EvalDatasetManager:
         stages: Optional[
             List[Literal["fit", "validate", "test", "predict"]]
         ] = None,
+        select_indices: Optional[List[int]] = None,
+        shard_by_rank: bool = False,
     ):
         self.collator = collator
         self.full_name = full_name
@@ -1511,6 +1513,8 @@ class EvalDatasetManager:
         self.columns_to_remove = columns_to_remove
         self.columns_to_keep = columns_to_keep
         self.stages = stages if stages is not None else ["validate", "test"]
+        self.select_indices = select_indices
+        self.shard_by_rank = shard_by_rank
         self.dataset: Optional[datasets.Dataset] = None
 
     def __repr__(self) -> str:
@@ -1535,8 +1539,22 @@ class EvalDatasetManager:
             "token": os.environ.get("HF_HUB_KEY"),
         }
         if config_name is None:
-            return datasets.load_dataset(hub_path, **load_kwargs)
-        return datasets.load_dataset(hub_path, config_name, **load_kwargs)
+            ds = datasets.load_dataset(hub_path, **load_kwargs)
+        else:
+            ds = datasets.load_dataset(hub_path, config_name, **load_kwargs)
+
+        if self.select_indices is not None:
+            indices = [int(index) for index in self.select_indices]
+            if len(indices) != len(set(indices)):
+                raise ValueError("select_indices must not contain duplicates")
+            invalid = [index for index in indices if index < 0 or index >= len(ds)]
+            if invalid:
+                raise IndexError(
+                    f"select_indices contains indices outside [0, {len(ds)}): "
+                    f"{invalid}"
+                )
+            ds = ds.select(indices)
+        return ds
 
     def _preprocess(
         self,
@@ -1605,7 +1623,7 @@ class EvalDatasetManager:
         world_size: int,
         num_dataset_workers: Optional[int] = None,
     ) -> None:
-        del block_size, is_ddp, rank, world_size  # map-style eval; unused
+        del block_size, is_ddp  # map-style eval; unused
         if stage in self.stages and self.dataset is None:
             ds = self.prepare_data(
                 manual_cache_dir,
@@ -1613,6 +1631,11 @@ class EvalDatasetManager:
                 num_proc=num_dataset_workers,
                 load=True,
             )
+            if self.shard_by_rank and world_size > 1:
+                # Keep every selected example exactly once. Lightning's default
+                # DistributedSampler pads uneven eval datasets, which is useful
+                # for synchronized training but would duplicate recovery rows.
+                ds = ds.select(range(rank, len(ds), world_size))
             self.dataset = ds
 
     def get_dataloader(

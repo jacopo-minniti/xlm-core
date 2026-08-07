@@ -1,6 +1,7 @@
 _target_: dream.dream_model.DreamRelayModel
 use_relay: false
 relay_layer: -1
+force_flash_attn: false
 config:
   _target_: dream.configuration_dream.DreamConfig
   # Dream-org/Dream-v0-Base-7B (7.6B parameters).

@@ -176,7 +176,11 @@ Protocols:
 
 - MATH-500: 4-shot raw Base prompt, batch 1, 256 generated tokens, 256
   denoising steps, one global 256-token block, greedy token selection, greedy
-  low-confidence position selection.
+  low-confidence position selection. The model uses
+  `force_flash_attn=true`: at batch size 1 the padding mask is all true, so
+  omitting it preserves full bidirectional attention while allowing SDPA to
+  dispatch to Flash Attention. Keep this enabled; an explicit 4-D all-true
+  mask is dramatically slower.
 - HumanEval+/MBPP+: EvalPlus task prompt as a raw continuation, 512 generated
   tokens, 512 denoising steps, one global 512-token block, greedy selection,
   stop only at `<|endoftext|>`.
@@ -187,6 +191,22 @@ Protocols:
 The submission helper accepts either an FSDP checkpoint directory or an
 already-consolidated model index. For an FSDP directory, it first submits a
 200 GB CPU consolidation job, then makes all three GPU eval jobs depend on it.
+
+To submit only MATH-500, without also launching EvalPlus:
+
+```bash
+for row in vanilla rollout relay_sg relay; do
+  bash scripts/relay/submit_dream_math500_row.sh \
+    "$row" \
+    "logs/dream_c40m60_${row}/checkpoints/0-200.ckpt" \
+    "${row}_200"
+done
+```
+
+Each MATH-500 job requests two H100s, 100 GB of host memory, and four hours.
+The two DDP workers split the evaluation examples between them. The rows run
+independently, so submitting the loop evaluates all four checkpoints
+concurrently when eight GPUs are available.
 
 One step-600 example:
 

@@ -71,22 +71,25 @@ class LLaDAPredictor(DreamPredictor):
             num_unmask = self.max_new_tokens // self.max_steps
             if self.confidence is not None:
                 score = self._compute_confidence(logits, _allowed)
-                selection_mode = (
-                    "greedy" if self.confidence_temperature == 0 else "sample"
-                )
-                unmask = select_random_indices(
-                    inp_shape=x.shape,
-                    num_unmask=torch.full(
-                        (x.shape[0],),
-                        num_unmask,
-                        device=x.device,
-                        dtype=torch.long,
-                    ),
-                    select_from_mask=_allowed,
-                    selection_score=score,
-                    selection_mode=selection_mode,
-                    temperature=self.confidence_temperature,
-                )
+                if self.threshold is not None:
+                    unmask = self._select_above_confidence_threshold(score, _allowed)
+                else:
+                    selection_mode = (
+                        "greedy" if self.confidence_temperature == 0 else "sample"
+                    )
+                    unmask = select_random_indices(
+                        inp_shape=x.shape,
+                        num_unmask=torch.full(
+                            (x.shape[0],),
+                            num_unmask,
+                            device=x.device,
+                            dtype=torch.long,
+                        ),
+                        select_from_mask=_allowed,
+                        selection_score=score,
+                        selection_mode=selection_mode,
+                        temperature=self.confidence_temperature,
+                    )
             else:
                 unmask = select_random_indices(
                     inp_shape=x.shape,

@@ -1124,6 +1124,8 @@ class Harness(L.LightningModule, PyTorchModelHubMixin):
 
     def on_validation_epoch_end(self) -> None:
         # reset val metrics if not passing metric objects to the log()
+        if self.trainer.world_size > 1:
+            self.trainer.strategy.barrier("validation_predictions_written")
         if self.trainer.is_global_zero:
             for dataloader_name in self.dataloader_names["val"].values():
                 if "prediction" in dataloader_name:
@@ -1138,6 +1140,8 @@ class Harness(L.LightningModule, PyTorchModelHubMixin):
         self.model.eval()
 
     def on_test_epoch_end(self) -> None:
+        if self.trainer.world_size > 1:
+            self.trainer.strategy.barrier("test_predictions_written")
         if self.trainer.is_global_zero:
             for dataloader_name in self.dataloader_names["test"].values():
                 if "prediction" in dataloader_name:

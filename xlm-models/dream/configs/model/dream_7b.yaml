@@ -1,4 +1,5 @@
 _target_: dream.dream_model.DreamXLMModel
+force_flash_attn: false
 config:
   _target_: dream.configuration_dream.DreamConfig
   # Aligned with Dream-org/Dream-v0-Base-7B config.json.

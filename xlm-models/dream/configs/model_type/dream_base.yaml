@@ -5,6 +5,9 @@ lightning_module:
 
 predictor:
   _target_: dream.predictor_dream.DreamPredictor
+  # Optional absolute per-position confidence threshold. Null preserves the
+  # fixed-count unmasking schedule configured by each experiment.
+  threshold: null
   with_relay: false
   logits_hook:
     _target_: mlm.predictor_mlm.LogitsShiftBy1
